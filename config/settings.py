@@ -142,16 +142,43 @@ USE_TZ = True
 STATIC_URL = 'static/'
 
 
-# Email
+# Email (uses Gmail/SMTP when configured, otherwise falls back to console)
+# Django 6.1 forbids defining legacy EMAIL_* settings alongside MAILERS, so
+# keep the env values in private lowercase variables.
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+_email_host = os.getenv('EMAIL_HOST', '').strip()
+_email_port = int(os.getenv('EMAIL_PORT', '587'))
+_email_use_tls = os.getenv('EMAIL_USE_TLS', 'True').lower() in ('true', '1', 'yes')
+_email_use_ssl = os.getenv('EMAIL_USE_SSL', 'False').lower() in ('true', '1', 'yes')
+_email_host_user = os.getenv('EMAIL_HOST_USER', '').strip()
+_email_host_password = os.getenv('EMAIL_HOST_PASSWORD', '').strip()
 
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@example.com')
+if _email_host and _email_host_user and _email_host_password:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': _email_host,
+                'port': _email_port,
+                'username': _email_host_user,
+                'password': _email_host_password,
+                'use_tls': _email_use_tls,
+                'use_ssl': _email_use_ssl,
+                'timeout': 10,
+            },
+        },
+    }
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        },
+    }
+
+DEFAULT_FROM_EMAIL = (
+    os.getenv('DEFAULT_FROM_EMAIL') or _email_host_user or 'noreply@example.com'
+)
 
 # Custom User Model
 AUTH_USER_MODEL = 'accounts.CustomUser'

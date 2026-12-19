@@ -1,4 +1,5 @@
 import re
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import mail
@@ -6,6 +7,8 @@ from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
+
+from .models import SocialAccount
 
 User = get_user_model()
 
@@ -290,3 +293,163 @@ class AuthAPITests(APITestCase):
         )
         self.assertEqual(ok_res.status_code, status.HTTP_200_OK)
         self.assertFalse(User.objects.filter(email='alice@example.com').exists())
+
+
+@override_settings(
+    GOOGLE_OAUTH_CLIENT_ID='test-google-client-id.apps.googleusercontent.com',
+    GITHUB_OAUTH_CLIENT_ID='test-github-client-id',
+    GITHUB_OAUTH_CLIENT_SECRET='test-github-client-secret',
+    REST_FRAMEWORK={
+        'DEFAULT_AUTHENTICATION_CLASSES': (
+            'rest_framework_simplejwt.authentication.JWTAuthentication',
+            'rest_framework.authentication.SessionAuthentication',
+        ),
+        'DEFAULT_PERMISSION_CLASSES': (
+            'rest_framework.permissions.IsAuthenticated',
+        ),
+    },
+)
+class SocialAuthAPITests(APITestCase):
+    def setUp(self):
+        self.google_url = reverse('accounts:social_google')
+        self.github_url = reverse('accounts:social_github')
+
+    @patch('accounts.social._http_json')
+    def test_google_login_creates_user_and_reuses_social_account(self, mock_http):
+        mock_http.return_value = {
+            'aud': 'test-google-client-id.apps.googleusercontent.com',
+            'iss': 'https://accounts.google.com',
+            'sub': 'google-uid-123',
+            'email': 'Bob@Example.com',
+            'email_verified': 'true',
+            'given_name': 'Bob',
+            'family_name': 'Jones',
+        }
+
+        res = self.client.post(self.google_url, {'id_token': 'fake-token'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(res.data['is_new_user'])
+        self.assertIn('access', res.data)
+        self.assertIn('refresh', res.data)
+        self.assertEqual(res.data['user']['email'], 'bob@example.com')
+        self.assertTrue(res.data['user']['is_email_verified'])
+
+        user = User.objects.get(email='bob@example.com')
+        self.assertFalse(user.has_usable_password())
+        self.assertTrue(
+            SocialAccount.objects.filter(
+                user=user,
+                provider=SocialAccount.PROVIDER_GOOGLE,
+                provider_uid='google-uid-123',
+            ).exists()
+        )
+
+        # Second login reuses existing SocialAccount
+        res2 = self.client.post(self.google_url, {'id_token': 'fake-token'}, format='json')
+        self.assertEqual(res2.status_code, status.HTTP_200_OK)
+        self.assertFalse(res2.data['is_new_user'])
+        self.assertEqual(User.objects.count(), 1)
+
+    @patch('accounts.social._http_json')
+    def test_google_login_auto_links_verified_email_to_local_account(self, mock_http):
+        user = User.objects.create_user(
+            email='alice@example.com',
+            password='Str0ng!Pass123',
+            is_email_verified=False,
+        )
+        mock_http.return_value = {
+            'aud': 'test-google-client-id.apps.googleusercontent.com',
+            'iss': 'accounts.google.com',
+            'sub': 'google-uid-456',
+            'email': 'alice@example.com',
+            'email_verified': 'true',
+            'given_name': 'Alice',
+        }
+
+        res = self.client.post(self.google_url, {'id_token': 'fake-token'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertFalse(res.data['is_new_user'])
+
+        user.refresh_from_db()
+        self.assertTrue(user.is_email_verified)
+        self.assertEqual(user.first_name, 'Alice')
+        self.assertTrue(user.has_usable_password())
+        self.assertTrue(
+            SocialAccount.objects.filter(
+                user=user,
+                provider=SocialAccount.PROVIDER_GOOGLE,
+                provider_uid='google-uid-456',
+            ).exists()
+        )
+
+    @patch('accounts.social._http_json')
+    def test_google_login_rejects_unverified_email_and_bad_audience(self, mock_http):
+        mock_http.return_value = {
+            'aud': 'wrong-client-id',
+            'iss': 'https://accounts.google.com',
+            'sub': 'google-uid-789',
+            'email': 'carol@example.com',
+            'email_verified': 'true',
+        }
+        bad_aud = self.client.post(self.google_url, {'id_token': 't'}, format='json')
+        self.assertEqual(bad_aud.status_code, status.HTTP_400_BAD_REQUEST)
+
+        mock_http.return_value['aud'] = 'test-google-client-id.apps.googleusercontent.com'
+        mock_http.return_value['email_verified'] = 'false'
+        unverified = self.client.post(self.google_url, {'id_token': 't'}, format='json')
+        self.assertEqual(unverified.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(email='carol@example.com').exists())
+
+    @patch('accounts.social._http_json')
+    def test_github_login_creates_user_with_primary_verified_email(self, mock_http):
+        mock_http.side_effect = [
+            {'access_token': 'gho_fake_token'},
+            {'id': 998877, 'name': 'Grace Hopper'},
+            [
+                {'email': 'alt@example.com', 'primary': False, 'verified': True},
+                {'email': 'grace@example.com', 'primary': True, 'verified': True},
+            ],
+        ]
+
+        res = self.client.post(self.github_url, {'code': 'fake-code'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(res.data['is_new_user'])
+        self.assertEqual(res.data['user']['email'], 'grace@example.com')
+        self.assertEqual(res.data['user']['first_name'], 'Grace')
+        self.assertEqual(res.data['user']['last_name'], 'Hopper')
+        self.assertTrue(res.data['user']['is_email_verified'])
+
+    @patch('accounts.social._http_json')
+    def test_github_login_rejects_when_no_verified_email(self, mock_http):
+        mock_http.side_effect = [
+            {'access_token': 'gho_fake_token'},
+            {'id': 112233, 'name': 'No Verified'},
+            [{'email': 'unverified@example.com', 'primary': True, 'verified': False}],
+        ]
+
+        res = self.client.post(self.github_url, {'code': 'fake-code'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(User.objects.count(), 0)
+
+    @patch('accounts.social._http_json')
+    def test_social_login_rejects_disabled_user(self, mock_http):
+        user = User.objects.create_user(
+            email='disabled@example.com',
+            password='Str0ng!Pass123',
+            is_active=False,
+        )
+        SocialAccount.objects.create(
+            user=user,
+            provider=SocialAccount.PROVIDER_GOOGLE,
+            provider_uid='google-disabled-1',
+        )
+        mock_http.return_value = {
+            'aud': 'test-google-client-id.apps.googleusercontent.com',
+            'iss': 'https://accounts.google.com',
+            'sub': 'google-disabled-1',
+            'email': 'disabled@example.com',
+            'email_verified': 'true',
+        }
+
+        res = self.client.post(self.google_url, {'id_token': 't'}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)

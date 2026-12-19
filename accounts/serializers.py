@@ -258,3 +258,12 @@ class DeleteAccountSerializer(serializers.Serializer):
         if not user.check_password(value):
             raise serializers.ValidationError('Password is incorrect.')
         return value
+
+
+class GoogleSocialLoginSerializer(serializers.Serializer):
+    id_token = serializers.CharField(required=True, trim_whitespace=True)
+
+
+class GitHubSocialLoginSerializer(serializers.Serializer):
+    code = serializers.CharField(required=True, trim_whitespace=True)
+    redirect_uri = serializers.URLField(required=False, allow_blank=True)

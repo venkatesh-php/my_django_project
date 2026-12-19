@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
 from django.utils import timezone
@@ -61,3 +62,40 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     @property
     def full_name(self):
         return f'{self.first_name} {self.last_name}'.strip()
+
+
+class SocialAccount(models.Model):
+    """Links an external OAuth identity (Google, GitHub) to a CustomUser."""
+
+    PROVIDER_GOOGLE = 'google'
+    PROVIDER_GITHUB = 'github'
+    PROVIDER_CHOICES = [
+        (PROVIDER_GOOGLE, 'Google'),
+        (PROVIDER_GITHUB, 'GitHub'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='social_accounts',
+    )
+    provider = models.CharField(max_length=32, choices=PROVIDER_CHOICES)
+    provider_uid = models.CharField(max_length=255)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['provider', 'provider_uid'],
+                name='unique_social_account_provider_uid',
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'provider'],
+                name='unique_social_account_user_provider',
+            ),
+        ]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user.email} ({self.get_provider_display()})'

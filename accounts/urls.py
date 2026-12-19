@@ -5,6 +5,8 @@ from .views import (
     CustomTokenRefreshView,
     CustomTokenVerifyView,
     DeleteAccountView,
+    GitHubLoginView,
+    GoogleLoginView,
     LoginView,
     LogoutView,
     PasswordResetConfirmView,
@@ -42,4 +44,7 @@ urlpatterns = [
         ResendVerificationEmailView.as_view(),
         name='resend_verification',
     ),
+    # Social OAuth login (Google & GitHub)
+    path('social/google/', GoogleLoginView.as_view(), name='social_google'),
+    path('social/github/', GitHubLoginView.as_view(), name='social_github'),
 ]

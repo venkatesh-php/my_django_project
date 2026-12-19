@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import update_last_login
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -20,12 +21,20 @@ from .serializers import (
     CustomTokenObtainPairSerializer,
     DeleteAccountSerializer,
     EmailVerificationConfirmSerializer,
+    GitHubSocialLoginSerializer,
+    GoogleSocialLoginSerializer,
     LogoutSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
     RegisterSerializer,
     ResendVerificationSerializer,
     UserSerializer,
+)
+from .social import (
+    SocialAuthError,
+    exchange_github_code,
+    get_or_create_social_user,
+    verify_google_id_token,
 )
 
 User = get_user_model()
@@ -244,3 +253,63 @@ class DeleteAccountView(APIView):
             {'message': 'Your account has been deleted.'},
             status=status.HTTP_200_OK,
         )
+
+
+def _issue_social_login_response(user, created):
+    update_last_login(None, user)
+    refresh = RefreshToken.for_user(user)
+    return Response(
+        {
+            'message': (
+                'Account created and logged in successfully.'
+                if created
+                else 'Login successful.'
+            ),
+            'is_new_user': created,
+            'user': UserSerializer(user).data,
+            'refresh': str(refresh),
+            'access': str(refresh.access_token),
+        },
+        status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+    )
+
+
+class GoogleLoginView(APIView):
+    """Sign in or register using a Google ID token from the frontend."""
+
+    permission_classes = (AllowAny,)
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        serializer = GoogleSocialLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            profile = verify_google_id_token(serializer.validated_data['id_token'])
+            user, created = get_or_create_social_user(profile)
+        except SocialAuthError as exc:
+            return Response({'detail': exc.message}, status=exc.status_code)
+
+        return _issue_social_login_response(user, created)
+
+
+class GitHubLoginView(APIView):
+    """Sign in or register using a GitHub OAuth authorization code."""
+
+    permission_classes = (AllowAny,)
+    throttle_scope = 'auth'
+
+    def post(self, request):
+        serializer = GitHubSocialLoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            profile = exchange_github_code(
+                serializer.validated_data['code'],
+                redirect_uri=serializer.validated_data.get('redirect_uri') or None,
+            )
+            user, created = get_or_create_social_user(profile)
+        except SocialAuthError as exc:
+            return Response({'detail': exc.message}, status=exc.status_code)
+
+        return _issue_social_login_response(user, created)

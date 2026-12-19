@@ -21,6 +21,8 @@ def api_root(request):
                 'password_reset_confirm': '/api/auth/password-reset/confirm/',
                 'verify_email': '/api/auth/verify-email/',
                 'resend_verification': '/api/auth/resend-verification/',
+                'social_google': '/api/auth/social/google/',
+                'social_github': '/api/auth/social/github/',
                 'browsable_api_login': '/api-auth/login/',
                 'admin': '/admin/',
             },

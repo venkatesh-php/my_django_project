@@ -186,6 +186,11 @@ AUTH_USER_MODEL = 'accounts.CustomUser'
 # Frontend URL (used in email verification and password reset links)
 FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173').rstrip('/')
 
+# Social OAuth (Google & GitHub)
+GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
+GITHUB_OAUTH_CLIENT_ID = os.getenv('GITHUB_OAUTH_CLIENT_ID', '').strip()
+GITHUB_OAUTH_CLIENT_SECRET = os.getenv('GITHUB_OAUTH_CLIENT_SECRET', '').strip()
+
 # CORS & CSRF (for React / Vite frontends)
 CORS_ALLOWED_ORIGINS = [
     origin.strip()

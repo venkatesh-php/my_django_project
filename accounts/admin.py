@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 
 from .emails import send_verification_email
-from .models import CustomUser
+from .models import CustomUser, SocialAccount
 
 
 @admin.register(CustomUser)
@@ -116,3 +116,11 @@ class CustomUserAdmin(UserAdmin):
             },
         ),
     )
+
+
+@admin.register(SocialAccount)
+class SocialAccountAdmin(admin.ModelAdmin):
+    list_display = ('user', 'provider', 'provider_uid', 'created_at')
+    list_filter = ('provider',)
+    search_fields = ('user__email', 'provider_uid')
+    readonly_fields = ('created_at', 'updated_at')

@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -25,6 +26,7 @@ User = get_user_model()
 )
 class ProductAPITests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.category_list_url = reverse('products:category_list')
         self.product_list_url = reverse('products:product_list')
         self.my_product_list_url = reverse('products:my_product_list')

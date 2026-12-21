@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core import mail
+from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
@@ -34,6 +35,7 @@ def _extract_uid_and_token(email_body):
 )
 class AuthAPITests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.register_url = reverse('accounts:register')
         self.login_url = reverse('accounts:login')
         self.logout_url = reverse('accounts:logout')
@@ -312,6 +314,7 @@ class AuthAPITests(APITestCase):
 )
 class SocialAuthAPITests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.google_url = reverse('accounts:social_google')
         self.github_url = reverse('accounts:social_github')
 
@@ -469,6 +472,7 @@ class SocialAuthAPITests(APITestCase):
 )
 class UserGroupsAPITests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.profile_url = reverse('accounts:profile')
         self.group_list_url = reverse('accounts:group_list')
         self.login_url = reverse('accounts:login')

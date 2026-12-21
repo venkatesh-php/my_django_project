@@ -200,21 +200,23 @@ DEFAULT_FROM_EMAIL = (
 AUTH_USER_MODEL = 'accounts.CustomUser'
 
 # Frontend URL (used in email verification and password reset links)
-FRONTEND_URL = os.getenv('FRONTEND_URL', 'http://localhost:5173').rstrip('/')
+FRONTEND_URL = os.getenv(
+    'FRONTEND_URL', 'https://my-react-app-xdnh.onrender.com'
+).rstrip('/')
 
 # Social OAuth (Google & GitHub)
 GOOGLE_OAUTH_CLIENT_ID = os.getenv('GOOGLE_OAUTH_CLIENT_ID', '').strip()
 GITHUB_OAUTH_CLIENT_ID = os.getenv('GITHUB_OAUTH_CLIENT_ID', '').strip()
 GITHUB_OAUTH_CLIENT_SECRET = os.getenv('GITHUB_OAUTH_CLIENT_SECRET', '').strip()
 
-# CORS & CSRF (for React / Vite frontends)
+# CORS & CSRF (for React / Vite frontends — origins must not have trailing slashes)
 CORS_ALLOWED_ORIGINS = [
-    origin.strip()
+    origin.strip().rstrip('/')
     for origin in os.getenv(
         'CORS_ALLOWED_ORIGINS',
-        'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173',
+        'http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,https://my-react-app-xdnh.onrender.com',
     ).split(',')
-    if origin.strip()
+    if origin.strip().rstrip('/')
 ]
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = CORS_ALLOWED_ORIGINS

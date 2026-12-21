@@ -23,6 +23,8 @@ def api_root(request):
                 'resend_verification': '/api/auth/resend-verification/',
                 'social_google': '/api/auth/social/google/',
                 'social_github': '/api/auth/social/github/',
+                'groups': '/api/auth/groups/',
+                'user_groups': '/api/auth/users/<user_id>/groups/',
                 'browsable_api_login': '/api-auth/login/',
                 'admin': '/admin/',
             },

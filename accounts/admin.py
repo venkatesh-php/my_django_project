@@ -13,15 +13,23 @@ class CustomUserAdmin(UserAdmin):
         'email',
         'first_name',
         'last_name',
+        'group_list',
         'is_email_verified',
         'is_staff',
         'is_active',
         'date_joined',
     )
-    list_filter = ('is_staff', 'is_superuser', 'is_active', 'is_email_verified')
+    list_filter = ('is_staff', 'is_superuser', 'is_active', 'is_email_verified', 'groups')
     search_fields = ('email', 'first_name', 'last_name', 'phone_number')
     ordering = ('-date_joined',)
     readonly_fields = ('last_login', 'date_joined', 'updated_at')
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).prefetch_related('groups')
+
+    @admin.display(description='Groups')
+    def group_list(self, obj):
+        return ', '.join(obj.groups.values_list('name', flat=True)) or '-'
 
     @admin.action(
         description='Send verification email to selected unverified users',

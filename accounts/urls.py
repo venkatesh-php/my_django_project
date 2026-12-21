@@ -7,6 +7,7 @@ from .views import (
     DeleteAccountView,
     GitHubLoginView,
     GoogleLoginView,
+    GroupListView,
     LoginView,
     LogoutView,
     PasswordResetConfirmView,
@@ -14,6 +15,7 @@ from .views import (
     ProfileView,
     RegisterView,
     ResendVerificationEmailView,
+    UserGroupsView,
     VerifyEmailView,
 )
 
@@ -47,4 +49,7 @@ urlpatterns = [
     # Social OAuth login (Google & GitHub)
     path('social/google/', GoogleLoginView.as_view(), name='social_google'),
     path('social/github/', GitHubLoginView.as_view(), name='social_github'),
+    # Admin group assignment
+    path('groups/', GroupListView.as_view(), name='group_list'),
+    path('users/<int:user_id>/groups/', UserGroupsView.as_view(), name='user_groups'),
 ]

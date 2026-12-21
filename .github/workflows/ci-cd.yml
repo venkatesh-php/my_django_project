@@ -77,6 +77,9 @@ jobs:
       - name: Apply database migrations
         run: python manage.py migrate --noinput
 
+      - name: Check static files collection
+        run: python manage.py collectstatic --noinput
+
       - name: Run test suite
         run: python manage.py test --noinput -v 2
 

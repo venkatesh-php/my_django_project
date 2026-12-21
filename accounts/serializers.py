@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from rest_framework import serializers
@@ -14,6 +15,11 @@ class UserSerializer(serializers.ModelSerializer):
     """Public profile representation for the authenticated user."""
 
     full_name = serializers.ReadOnlyField()
+    groups = serializers.SlugRelatedField(
+        many=True,
+        read_only=True,
+        slug_field='name',
+    )
 
     class Meta:
         model = User
@@ -25,6 +31,7 @@ class UserSerializer(serializers.ModelSerializer):
             'full_name',
             'phone_number',
             'bio',
+            'groups',
             'is_email_verified',
             'date_joined',
             'last_login',
@@ -34,6 +41,7 @@ class UserSerializer(serializers.ModelSerializer):
             'id',
             'email',
             'full_name',
+            'groups',
             'is_email_verified',
             'date_joined',
             'last_login',
@@ -267,3 +275,24 @@ class GoogleSocialLoginSerializer(serializers.Serializer):
 class GitHubSocialLoginSerializer(serializers.Serializer):
     code = serializers.CharField(required=True, trim_whitespace=True)
     redirect_uri = serializers.URLField(required=False, allow_blank=True)
+
+
+class UserGroupsUpdateSerializer(serializers.Serializer):
+    """Validate a list of Django Group names for admin assignment."""
+
+    groups = serializers.ListField(
+        child=serializers.CharField(trim_whitespace=True, max_length=150),
+        allow_empty=True,
+        required=True,
+    )
+
+    def validate_groups(self, value):
+        unique_names = list(dict.fromkeys(value))
+        found_groups = list(Group.objects.filter(name__in=unique_names))
+        found_names = {group.name for group in found_groups}
+        missing = [name for name in unique_names if name not in found_names]
+        if missing:
+            raise serializers.ValidationError(
+                f'Unknown group(s): {", ".join(missing)}.'
+            )
+        return found_groups

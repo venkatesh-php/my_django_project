@@ -1,7 +1,8 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import update_last_login
+from django.contrib.auth.models import Group, update_last_login
+from django.shortcuts import get_object_or_404
 from rest_framework import generics, status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.token_blacklist.models import (
@@ -28,6 +29,7 @@ from .serializers import (
     PasswordResetRequestSerializer,
     RegisterSerializer,
     ResendVerificationSerializer,
+    UserGroupsUpdateSerializer,
     UserSerializer,
 )
 from .social import (
@@ -313,3 +315,49 @@ class GitHubLoginView(APIView):
             return Response({'detail': exc.message}, status=exc.status_code)
 
         return _issue_social_login_response(user, created)
+
+
+class GroupListView(APIView):
+    """List available Django group names (admin only)."""
+
+    permission_classes = (IsAdminUser,)
+
+    def get(self, request):
+        names = list(Group.objects.order_by('name').values_list('name', flat=True))
+        return Response({'groups': names}, status=status.HTTP_200_OK)
+
+
+class UserGroupsView(APIView):
+    """View or replace a user's assigned group names (admin only)."""
+
+    permission_classes = (IsAdminUser,)
+
+    def get(self, request, user_id):
+        user = get_object_or_404(User.objects.prefetch_related('groups'), pk=user_id)
+        return Response(
+            {
+                'user_id': user.id,
+                'email': user.email,
+                'groups': list(user.groups.order_by('name').values_list('name', flat=True)),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def _update_groups(self, request, user_id):
+        user = get_object_or_404(User, pk=user_id)
+        serializer = UserGroupsUpdateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user.groups.set(serializer.validated_data['groups'])
+        return Response(
+            {
+                'message': 'User groups updated successfully.',
+                'user': UserSerializer(user).data,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    def put(self, request, user_id):
+        return self._update_groups(request, user_id)
+
+    def patch(self, request, user_id):
+        return self._update_groups(request, user_id)

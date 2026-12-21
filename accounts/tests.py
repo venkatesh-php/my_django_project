@@ -2,6 +2,7 @@ import re
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core import mail
 from django.test import override_settings
 from django.urls import reverse
@@ -453,3 +454,120 @@ class SocialAuthAPITests(APITestCase):
 
         res = self.client.post(self.google_url, {'id_token': 't'}, format='json')
         self.assertEqual(res.status_code, status.HTTP_403_FORBIDDEN)
+
+
+@override_settings(
+    REST_FRAMEWORK={
+        'DEFAULT_AUTHENTICATION_CLASSES': (
+            'rest_framework_simplejwt.authentication.JWTAuthentication',
+            'rest_framework.authentication.SessionAuthentication',
+        ),
+        'DEFAULT_PERMISSION_CLASSES': (
+            'rest_framework.permissions.IsAuthenticated',
+        ),
+    },
+)
+class UserGroupsAPITests(APITestCase):
+    def setUp(self):
+        self.profile_url = reverse('accounts:profile')
+        self.group_list_url = reverse('accounts:group_list')
+        self.login_url = reverse('accounts:login')
+
+        self.editor_group = Group.objects.create(name='editor')
+        self.viewer_group = Group.objects.create(name='viewer')
+
+        self.password = 'Str0ng!Pass123'
+        self.user = User.objects.create_user(
+            email='member@example.com',
+            password=self.password,
+        )
+        self.admin = User.objects.create_superuser(
+            email='admin@example.com',
+            password=self.password,
+        )
+        self.user_groups_url = reverse(
+            'accounts:user_groups', kwargs={'user_id': self.user.id}
+        )
+
+    def _authenticate(self, email):
+        res = self.client.post(
+            self.login_url,
+            {'email': email, 'password': self.password},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {res.data['access']}")
+
+    def test_profile_shows_groups_read_only(self):
+        self.user.groups.add(self.viewer_group)
+        self._authenticate(self.user.email)
+
+        get_res = self.client.get(self.profile_url)
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_res.data['groups'], ['viewer'])
+
+        patch_res = self.client.patch(
+            self.profile_url,
+            {'groups': ['editor'], 'first_name': 'Member'},
+            format='json',
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(patch_res.data['first_name'], 'Member')
+        self.assertEqual(
+            list(self.user.groups.values_list('name', flat=True)),
+            ['viewer'],
+        )
+
+    def test_regular_user_cannot_list_or_assign_groups(self):
+        self._authenticate(self.user.email)
+
+        list_res = self.client.get(self.group_list_url)
+        self.assertEqual(list_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        get_res = self.client.get(self.user_groups_url)
+        self.assertEqual(get_res.status_code, status.HTTP_403_FORBIDDEN)
+
+        patch_res = self.client.patch(
+            self.user_groups_url, {'groups': ['editor']}, format='json'
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_admin_can_list_assign_and_clear_user_groups(self):
+        self._authenticate(self.admin.email)
+
+        list_res = self.client.get(self.group_list_url)
+        self.assertEqual(list_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(list_res.data['groups'], ['editor', 'viewer'])
+
+        patch_res = self.client.patch(
+            self.user_groups_url,
+            {'groups': ['editor', 'viewer', 'editor']},
+            format='json',
+        )
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        self.assertCountEqual(patch_res.data['user']['groups'], ['editor', 'viewer'])
+
+        get_res = self.client.get(self.user_groups_url)
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_res.data['groups'], ['editor', 'viewer'])
+
+        clear_res = self.client.put(
+            self.user_groups_url, {'groups': []}, format='json'
+        )
+        self.assertEqual(clear_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(clear_res.data['user']['groups'], [])
+
+    def test_admin_rejects_unknown_group_and_missing_user(self):
+        self._authenticate(self.admin.email)
+
+        bad_group = self.client.patch(
+            self.user_groups_url, {'groups': ['editor', 'does-not-exist']}, format='json'
+        )
+        self.assertEqual(bad_group.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('groups', bad_group.data)
+
+        missing_user_url = reverse('accounts:user_groups', kwargs={'user_id': 99999})
+        missing_res = self.client.patch(
+            missing_user_url, {'groups': ['editor']}, format='json'
+        )
+        self.assertEqual(missing_res.status_code, status.HTTP_404_NOT_FOUND)

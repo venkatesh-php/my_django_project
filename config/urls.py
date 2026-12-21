@@ -25,6 +25,9 @@ def api_root(request):
                 'social_github': '/api/auth/social/github/',
                 'groups': '/api/auth/groups/',
                 'user_groups': '/api/auth/users/<user_id>/groups/',
+                'categories': '/api/products/categories/',
+                'products': '/api/products/',
+                'my_products': '/api/products/my/',
                 'browsable_api_login': '/api-auth/login/',
                 'admin': '/admin/',
             },
@@ -37,4 +40,5 @@ urlpatterns = [
     path('admin/', admin.site.urls),
     path('api-auth/', include('rest_framework.urls')),
     path('api/auth/', include('accounts.urls')),
+    path('api/products/', include('products.urls')),
 ]
